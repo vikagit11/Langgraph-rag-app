@@ -5,7 +5,32 @@ A local, privacy-first Retrieval-Augmented Generation (RAG) system engineered wi
 The application runs entirely offline without third-party API dependencies, leveraging containerized Ollama models alongside hybrid dense + sparse retrieval in Qdrant.
 
 ---
+## Evaluation
 
+Retrieval quality is measured rather than assumed. `eval/eval_retrieval.py` computes recall@5/10, MRR@10 and latency (p50/p95) against a labelled query set. Corpus: public Qdrant documentation pages, 38 chunks, 15 queries.
+
+| Configuration | recall@5 | recall@10 | MRR@10 |
+|---|---|---|---|
+| dense only | 0.733 | 1.000 | 0.527 |
+| hybrid + RRF | 0.800 | 0.867 | 0.474 |
+| hybrid + RRF + cross-encoder rerank | **0.867** | 0.867 | **0.722** |
+
+What the numbers say:
+
+- RRF helps on queries that reuse document wording (+10–12 pp MRR on two corpora) and loses on paraphrased queries, where the sparse channel adds noise without lexical overlap.
+- Reranking improves ordering, not recall@10: it can only reorder the candidates it is given.
+- Binary Quantization was measured on 37k × 384d points: container RSS growth drops from **192 MiB to 70 MiB (~2.7×)** when original vectors are kept on disk. Without `on_disk`, quantization *increases* memory, because 32× applies to vector bytes only — HNSW and payload do not shrink.
+
+Reproduce:
+
+```bash
+python eval/eval_retrieval.py --corpus eval/corpus \
+  --queries eval/eval_queries_docs_paraphrased.csv \
+  --out eval/results/check.csv --dense-model BAAI/bge-small-en-v1.5 \
+  --configs dense,hybrid_rrf,hybrid_rrf_rerank
+```
+
+Raw runs are stored in `eval/results/`; the quantization methodology is described in `eval/results/quantization-report.md`.
 ## Key Highlights
 
 - **Graph-Driven Pipeline**: Dynamic routing, state management, and reasoning powered by LangGraph.
@@ -150,32 +175,7 @@ This will automatically:
 - **Quantization**: Binary Quantization is available as an opt-in (`create_hybrid_collection(quantize=True)`); measured impact is in [Evaluation](#evaluation)
 - **Dynamic Models**: Auto-discovery of available models
 
-## Evaluation
 
-Retrieval quality is measured rather than assumed. `eval/eval_retrieval.py` computes recall@5/10, MRR@10 and latency (p50/p95) against a labelled query set. Corpus: public Qdrant documentation pages, 38 chunks, 15 queries.
-
-| Configuration | recall@5 | recall@10 | MRR@10 |
-|---|---|---|---|
-| dense only | 0.733 | 1.000 | 0.527 |
-| hybrid + RRF | 0.800 | 0.867 | 0.474 |
-| hybrid + RRF + cross-encoder rerank | **0.867** | 0.867 | **0.722** |
-
-What the numbers say:
-
-- RRF helps on queries that reuse document wording (+10–12 pp MRR on two corpora) and loses on paraphrased queries, where the sparse channel adds noise without lexical overlap.
-- Reranking improves ordering, not recall@10: it can only reorder the candidates it is given.
-- Binary Quantization was measured on 37k × 384d points: container RSS growth drops from **192 MiB to 70 MiB (~2.7×)** when original vectors are kept on disk. Without `on_disk`, quantization *increases* memory, because 32× applies to vector bytes only — HNSW and payload do not shrink.
-
-Reproduce:
-
-```bash
-python eval/eval_retrieval.py --corpus eval/corpus \
-  --queries eval/eval_queries_docs_paraphrased.csv \
-  --out eval/results/check.csv --dense-model BAAI/bge-small-en-v1.5 \
-  --configs dense,hybrid_rrf,hybrid_rrf_rerank
-```
-
-Raw runs are stored in `eval/results/`; the quantization methodology is described in `eval/results/quantization-report.md`.
 
 ## API Endpoints
 
